@@ -1,0 +1,20 @@
+# needs ingress-nginx. localtest.me -> 127.0.0.1
+# or: kubectl -n devops-task port-forward svc/devops-task 8081:80
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: devops-task
+  namespace: devops-task
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: app.localtest.me
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: devops-task
+                port:
+                  name: http

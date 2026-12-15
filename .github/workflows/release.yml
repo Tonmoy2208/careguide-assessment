@@ -1,0 +1,90 @@
+name: Build, push, deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  build-push:
+    name: Build multi-arch image and push to GHCR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # cosign
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      sha_tag: ${{ steps.ver.outputs.sha_tag }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Compute semantic version
+        id: ver
+        run: |
+          # VERSION = major.minor, patch = commit count
+          base=$(tr -d '[:space:]' < VERSION)
+          echo "version=${base}.$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+          echo "sha_tag=sha-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push (amd64 + arm64)
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          # deploys use the version tag, not latest
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.ver.outputs.version }}
+            ${{ env.IMAGE }}:${{ steps.ver.outputs.sha_tag }}
+            ${{ env.IMAGE }}:latest
+          build-args: |
+            VERSION=${{ steps.ver.outputs.version }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ github.event.head_commit.timestamp }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: mode=max
+          sbom: true
+      - uses: sigstore/cosign-installer@v4
+      - name: Sign image (keyless, by digest)
+        run: cosign sign --yes "${IMAGE}@${{ steps.build.outputs.digest }}"
+
+  deploy-staging:
+    name: Deploy to staging
+    needs: build-push
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+      image: ghcr.io/${{ github.repository }}:${{ needs.build-push.outputs.version }}
+    permissions:
+      id-token: write
+      contents: read
+
+  # production environment has required reviewers
+  deploy-production:
+    name: Deploy to production
+    needs: [build-push, deploy-staging]
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      image: ghcr.io/${{ github.repository }}:${{ needs.build-push.outputs.version }}
+    permissions:
+      id-token: write
+      contents: read

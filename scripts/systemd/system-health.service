@@ -1,0 +1,16 @@
+[Unit]
+Description=System health check (CPU, memory, disk, load)
+Documentation=file:///opt/devops-task/scripts/system_health.sh
+
+[Service]
+Type=oneshot
+# 1/2 = warning/critical, not a failed run
+SuccessExitStatus=1 2
+EnvironmentFile=-/etc/system-health.env
+ExecStart=/usr/local/bin/system_health.sh --log-file /var/log/system_health/health_log.txt
+LogsDirectory=system_health
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/log/system_health

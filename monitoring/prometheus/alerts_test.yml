@@ -1,0 +1,53 @@
+# promtool test rules monitoring/prometheus/alerts_test.yml
+rule_files:
+  - alerts.yml
+evaluation_interval: 15s
+
+tests:
+  - name: app down fires after 1m
+    interval: 15s
+    input_series:
+      - series: 'up{job="app", instance="app:8080"}'
+        values: "1 1 0x20"
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: AppInstanceDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AppInstanceDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: app, instance: "app:8080" }
+            exp_annotations:
+              summary: "App instance app:8080 is down"
+              description: "Prometheus could not scrape app:8080 for 1 minute."
+
+  - name: high error rate fires only with sustained 5xx and real traffic
+    interval: 15s
+    input_series:
+      # 1 req/s, 20% errors
+      - series: 'http_requests_total{method="GET",path="/",status="200"}'
+        values: "0+12x60"
+      - series: 'http_request_errors_total{method="GET",path="/fault"}'
+        values: "0+3x60"
+      - series: 'http_requests_total{method="GET",path="/fault",status="500"}'
+        values: "0+3x60"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AppHighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "App 5xx ratio is 20%"
+              description: "More than 5% of requests failed for 3 minutes. Check the Application dashboard logs panel."
+
+  - name: no alert on low error ratio
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{method="GET",path="/",status="200"}'
+        values: "0+15x60"
+      - series: 'http_request_errors_total{method="GET",path="/fault"}'
+        values: "0+0x60"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AppHighErrorRate
+        exp_alerts: []

@@ -1,0 +1,63 @@
+# thresholds explained in README
+groups:
+  - name: app
+    rules:
+      - alert: AppInstanceDown
+        expr: up{job="app"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "App instance {{ $labels.instance }} is down"
+          description: "Prometheus could not scrape {{ $labels.instance }} for 1 minute."
+
+      - alert: AppHighErrorRate
+        # 5% errors, with a minimum traffic level so a couple of requests can't trigger it
+        expr: |
+          sum(rate(http_request_errors_total[5m])) / sum(rate(http_requests_total[5m])) > 0.05
+          and sum(rate(http_requests_total[5m])) > 0.1
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "App 5xx ratio is {{ $value | humanizePercentage }}"
+          description: "More than 5% of requests failed for 3 minutes. Check the Application dashboard logs panel."
+
+      - alert: AppHighLatencyP95
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "App p95 latency is {{ $value | humanizeDuration }}"
+          description: "p95 above 500ms for 5 minutes."
+
+  - name: host
+    rules:
+      - alert: HostDiskUsageHigh
+        expr: |
+          100 * (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"}
+                 / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"}) > 80
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is {{ $value | printf \"%.0f\" }}% full"
+          description: "Above 80% for 10 minutes; at typical growth rates this leaves days, not hours, to react."
+
+      - alert: HostHighCpu
+        expr: 100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 90
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Host CPU is {{ $value | printf \"%.0f\" }}% busy"
+          description: "Sustained >90% CPU for 10 minutes (short spikes are normal and ignored)."
+
+  - name: containers
+    rules:
+      - alert: ContainerMemoryNearLimit
+        # only containers that have a limit
+        expr: |
+          container_memory_working_set_bytes{name!=""}
+            / (container_spec_memory_limit_bytes{name!=""} > 0) > 0.9
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Container {{ $labels.name }} uses {{ $value | humanizePercentage }} of its memory limit"
+          description: "Above 90% of limit for 5 minutes: OOM kill is likely soon."

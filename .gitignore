@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+health_log.txt*
+.terraform/
+*.tfstate*
+terraform.tfvars
+*.auto.tfvars
+.env
+screenshots/tmp/

@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: devops-task
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - hpa.yaml
+  - pdb.yaml
+# secret is created with kubectl, see README
+labels:
+  - pairs:
+      app.kubernetes.io/name: devops-task
+    includeSelectors: false
+    includeTemplates: true
+images:
+  - name: devops-task
+    newTag: 0.1.0

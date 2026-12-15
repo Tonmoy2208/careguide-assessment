@@ -1,0 +1,45 @@
+# app on :8080. with monitoring:
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d --build
+name: devops-task
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        VERSION: ${APP_VERSION:-0.1.0}
+    image: devops-task:${APP_VERSION:-0.1.0}
+    container_name: app
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      APP_ENV: ${APP_ENV:-local}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      ENABLE_FAULT_ENDPOINT: ${ENABLE_FAULT_ENDPOINT:-true}   # /fault -> 500, for testing alerts
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+        reservations:
+          cpus: "0.10"
+          memory: 64M
+    networks: [frontend, backend]
+
+networks:
+  frontend: {}
+  backend:
+    internal: true

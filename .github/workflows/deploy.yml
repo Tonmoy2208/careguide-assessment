@@ -1,0 +1,66 @@
+# Deploy over SSM. Run manually with an older tag to roll back.
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment: { required: true, type: string }
+      image: { required: true, type: string }
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        type: choice
+        options: [staging, production]
+      image:
+        description: "Full image ref, e.g. ghcr.io/OWNER/REPO:0.1.41 (use an older tag to roll back)"
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Assume AWS role via GitHub OIDC (no long-lived keys)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Run deploy script on instances via SSM
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          IMAGE_REF: ${{ inputs.image }}
+        run: |
+          set -euo pipefail
+          # goes into a shell command, so validate it
+          [[ "$IMAGE_REF" =~ ^[a-z0-9./_-]+:[A-Za-z0-9._-]+$ ]] || { echo "bad image ref"; exit 1; }
+
+          CMD_ID=$(aws ssm send-command \
+            --document-name AWS-RunShellScript \
+            --targets "Key=tag:App,Values=devops-task" "Key=tag:Environment,Values=${ENVIRONMENT}" \
+            --parameters "commands=[\"/usr/local/bin/deploy-app.sh ${IMAGE_REF}\"]" \
+            --timeout-seconds 300 \
+            --query Command.CommandId --output text)
+          echo "SSM command: $CMD_ID"
+
+          for _ in $(seq 1 60); do
+            statuses=$(aws ssm list-command-invocations --command-id "$CMD_ID" \
+              --query 'CommandInvocations[].Status' --output text)
+            [[ -z "$statuses" ]] && { sleep 5; continue; }
+            if ! grep -qE 'Pending|InProgress|Delayed' <<<"$statuses"; then break; fi
+            sleep 5
+          done
+
+          aws ssm list-command-invocations --command-id "$CMD_ID" --details \
+            --query 'CommandInvocations[].CommandPlugins[].Output' --output text
+          if [[ "$statuses" != "Success" && "$(tr -s '[:space:]' '\n' <<<"$statuses" | sort -u)" != "Success" ]]; then
+            echo "::error::Deploy failed or was rolled back on at least one instance (statuses: $statuses)"
+            exit 1
+          fi
