@@ -19,7 +19,7 @@ LABEL org.opencontainers.image.title="devops-task" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
-      org.opencontainers.image.source="https://github.com/OWNER/REPO"
+      org.opencontainers.image.source="https://github.com/Tonmoy2208/careguide-assessment"
 
 ENV PYTHONPATH=/deps \
     PYTHONUNBUFFERED=1 \

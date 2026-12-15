@@ -24,7 +24,7 @@ variable "instance_type" {
 
 variable "container_image" {
   type        = string
-  description = "Image the instance starts with on first boot, e.g. ghcr.io/OWNER/REPO:0.1.1. CI deploys replace it later."
+  description = "Image the instance starts with on first boot, e.g. ghcr.io/tonmoy2208/careguide-assessment:0.1.1. CI deploys replace it later."
 }
 
 variable "log_level" {

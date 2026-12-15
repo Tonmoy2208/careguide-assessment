@@ -4,8 +4,6 @@ A FastAPI service taken from source to a containerised, scanned, deployed and ob
 Docker → GitHub Actions (lint, test, scan, multi-arch push, SSM deploy with rollback) → Terraform/EC2 →
 Kubernetes (kind) → Prometheus/Loki/Grafana stack → Bash health automation.
 
-> Replace `OWNER/REPO` with your GitHub path in: `Dockerfile` (OCI source label), `terraform/envs/*.tfvars`, and the examples below.
-
 ## Contents
 
 1. [Repository layout](#repository-layout)
@@ -412,7 +410,7 @@ The unit treats exit codes 1 and 2 as *successful runs* (`SuccessExitStatus=1 2`
 
 **On the host** (`scripts/deploy.sh`): remember the current image → pull the new one → start it → smoke test `/health` (15 × 2 s) → on success record it as current; on failure print the container logs, **restart the previous image automatically**, verify it, and exit non-zero so the pipeline goes red. Overlap protection: workflow `concurrency` group.
 
-**Manual rollback:** Actions → *Deploy* → Run workflow → environment + an older image tag (e.g. `ghcr.io/OWNER/REPO:0.1.41`); or on the box `sudo /usr/local/bin/deploy-app.sh $(cat /var/lib/app/previous_image)`. **Kubernetes:** `kubectl rollout undo deploy/devops-task`.
+**Manual rollback:** Actions → *Deploy* → Run workflow → environment + an older image tag (e.g. `ghcr.io/tonmoy2208/careguide-assessment:0.1.41`); or on the box `sudo /usr/local/bin/deploy-app.sh $(cat /var/lib/app/previous_image)`. **Kubernetes:** `kubectl rollout undo deploy/devops-task`.
 
 Limits of this approach (and what I'd add): a single instance means a few seconds of downtime per deploy: acceptable here, but production would use an ALB with two instances or ECS rolling/blue-green so traffic shifts only after health passes.
 
@@ -420,7 +418,7 @@ Limits of this approach (and what I'd add): a single instance means a few second
 
 - **Secrets management:** no static credentials anywhere (OIDC → short-lived role credentials; instance profile; `GITHUB_TOKEN`). `.env`, tfvars with secrets, state files are git-ignored. Kubernetes Secret created out-of-band; EKS plan uses External Secrets + KMS.
 - **Image scanning & supply chain:** Trivy on every PR (fails on CRITICAL, `ignore-unfixed` so we don't block on things with no fix; HIGH is reported). Distroless, non-root, read-only filesystem, no capabilities. Digest-pinned base images, pinned dependencies, SBOM + provenance attached, **cosign keyless signature** on the pushed digest. Hadolint in CI. Actions are pinned to major versions here; pinning to commit SHAs (via Dependabot) is the stricter option.
-- **IAM / least privilege:** the instance role can only register with SSM and write to *its own* log group (no ECR/S3/wildcards needed). The CI role trusts only `repo:OWNER/REPO:environment:<env>` and may only `ssm:SendCommand` with the `AWS-RunShellScript` document on instances tagged for that environment. IMDSv2 enforced. EBS encrypted. State bucket private, versioned, encrypted.
+- **IAM / least privilege:** the instance role can only register with SSM and write to *its own* log group (no ECR/S3/wildcards needed). The CI role trusts only `repo:Tonmoy2208/careguide-assessment:environment:<env>` and may only `ssm:SendCommand` with the `AWS-RunShellScript` document on instances tagged for that environment. IMDSv2 enforced. EBS encrypted. State bucket private, versioned, encrypted.
 - **Network exposure:** security group allows only TCP 80 (restrict `http_allowed_cidrs`, or put an ALB with TLS in front for production). No SSH; management via SSM. Locally, only Grafana (loopback) and the app are published; the monitoring backend is an internal Docker network.
 - **Runtime hardening:** Pod Security `restricted`, seccomp, dropped capabilities, no service-account token, resource limits everywhere; docker-compose app is read-only with `cap_drop: ALL` and `no-new-privileges`.
 - **Known gaps:** no TLS (add ALB + ACM), Docker socket mounted into Alloy (use a socket proxy), `0.0.0.0/0` on port 80 by default, no WAF/rate limiting.

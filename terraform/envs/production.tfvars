@@ -4,6 +4,5 @@ log_retention_days = 30
 log_level          = "INFO"
 # TODO: lock down once there is an ALB
 http_allowed_cidrs = ["0.0.0.0/0"]
-# change these
-github_repository = "OWNER/REPO"
-container_image   = "ghcr.io/OWNER/REPO:latest"
+github_repository  = "Tonmoy2208/careguide-assessment"
+container_image    = "ghcr.io/tonmoy2208/careguide-assessment:latest"

@@ -14,7 +14,7 @@ on:
         type: choice
         options: [staging, production]
       image:
-        description: "Full image ref, e.g. ghcr.io/OWNER/REPO:0.1.41 (use an older tag to roll back)"
+        description: "Full image ref, e.g. ghcr.io/tonmoy2208/careguide-assessment:0.1.41 (use an older tag to roll back)"
         required: true
         type: string
 

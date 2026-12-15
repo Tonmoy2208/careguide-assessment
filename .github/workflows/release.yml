@@ -9,9 +9,6 @@ concurrency:
   group: release
   cancel-in-progress: false
 
-env:
-  IMAGE: ghcr.io/${{ github.repository }}
-
 jobs:
   build-push:
     name: Build multi-arch image and push to GHCR
@@ -22,6 +19,7 @@ jobs:
       id-token: write   # cosign
     outputs:
       version: ${{ steps.ver.outputs.version }}
+      image: ${{ steps.ver.outputs.image }}
       sha_tag: ${{ steps.ver.outputs.sha_tag }}
       digest: ${{ steps.build.outputs.digest }}
     steps:
@@ -35,6 +33,8 @@ jobs:
           base=$(tr -d '[:space:]' < VERSION)
           echo "version=${base}.$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
           echo "sha_tag=sha-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          # registry names have to be lowercase, the owner here is Tonmoy2208
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
@@ -51,9 +51,9 @@ jobs:
           push: true
           # deploys use the version tag, not latest
           tags: |
-            ${{ env.IMAGE }}:${{ steps.ver.outputs.version }}
-            ${{ env.IMAGE }}:${{ steps.ver.outputs.sha_tag }}
-            ${{ env.IMAGE }}:latest
+            ${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}
+            ${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.sha_tag }}
+            ${{ steps.ver.outputs.image }}:latest
           build-args: |
             VERSION=${{ steps.ver.outputs.version }}
             VCS_REF=${{ github.sha }}
@@ -64,7 +64,7 @@ jobs:
           sbom: true
       - uses: sigstore/cosign-installer@v4
       - name: Sign image (keyless, by digest)
-        run: cosign sign --yes "${IMAGE}@${{ steps.build.outputs.digest }}"
+        run: cosign sign --yes "${{ steps.ver.outputs.image }}@${{ steps.build.outputs.digest }}"
 
   deploy-staging:
     name: Deploy to staging
@@ -72,7 +72,7 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       environment: staging
-      image: ghcr.io/${{ github.repository }}:${{ needs.build-push.outputs.version }}
+      image: ${{ needs.build-push.outputs.image }}:${{ needs.build-push.outputs.version }}
     permissions:
       id-token: write
       contents: read
@@ -84,7 +84,7 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       environment: production
-      image: ghcr.io/${{ github.repository }}:${{ needs.build-push.outputs.version }}
+      image: ${{ needs.build-push.outputs.image }}:${{ needs.build-push.outputs.version }}
     permissions:
       id-token: write
       contents: read
