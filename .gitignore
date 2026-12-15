@@ -11,3 +11,4 @@ terraform.tfvars
 *.auto.tfvars
 .env
 screenshots/tmp/
+.DS_Store

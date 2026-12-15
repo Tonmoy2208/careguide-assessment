@@ -275,11 +275,11 @@ Rule of thumb: a label multiplies streams; keep labels to bounded, low-cardinali
 | Host | CPU (by mode), memory, disk % per mount (80 % line), disk I/O, network, load, uptime |
 | Containers | per-container CPU and memory, **memory working set vs configured limit** (bar gauge + %), network, logs (variable-filtered) |
 
-> **TODO (screenshots):** with the stack running, capture each dashboard into `docs/screenshots/` and keep the three lines below.
->
-> ![Application dashboard](docs/screenshots/application.png)
-> ![Host dashboard](docs/screenshots/host.png)
-> ![Containers dashboard](docs/screenshots/containers.png)
+![Application dashboard](docs/screenshots/application.png)
+
+![Host dashboard](docs/screenshots/host.png)
+
+![Containers dashboard](docs/screenshots/containers.png)
 
 ### Alerting (Prometheus rules in `monitoring/prometheus/alerts.yml`, unit-tested with promtool)
 
