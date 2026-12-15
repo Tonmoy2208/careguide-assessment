@@ -1,0 +1,128 @@
+No kind clusters found.
+
+$ kind create cluster --name devops-task --config /Users/loop/Desktop/web-app/k8s/kind-config.yaml
+Creating cluster "devops-task" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦   ...
+ ✓ Preparing nodes 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+Set kubectl context to "kind-devops-task"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-devops-task
+
+Have a nice day! 👋
+== build and load two versions
+
+$ docker build -q --build-arg VERSION=0.1.0 -t devops-task:0.1.0 /Users/loop/Desktop/web-app
+sha256:dae21e8ac8bd7d280d67a54f00e650f2e62009dc0128cee13f23462278371ed7
+
+$ docker build -q --build-arg VERSION=0.2.0 -t devops-task:0.2.0 /Users/loop/Desktop/web-app
+sha256:4dff91f1c960fd7b78c55d176c2760a129523d793e18ef3a319106b30be6b73f
+
+$ kind load docker-image devops-task:0.1.0 devops-task:0.2.0 --name devops-task
+Image: "devops-task:0.1.0" with ID "sha256:dae21e8ac8bd7d280d67a54f00e650f2e62009dc0128cee13f23462278371ed7" not yet present on node "devops-task-control-plane", loading...
+Image: "devops-task:0.2.0" with ID "sha256:4dff91f1c960fd7b78c55d176c2760a129523d793e18ef3a319106b30be6b73f" not yet present on node "devops-task-control-plane", loading...
+== metrics-server (needed by the HPA; kind kubelets use self-signed certs)
+
+$ kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+serviceaccount/metrics-server created
+clusterrole.rbac.authorization.k8s.io/system:aggregated-metrics-reader created
+clusterrole.rbac.authorization.k8s.io/system:metrics-server created
+rolebinding.rbac.authorization.k8s.io/metrics-server-auth-reader created
+clusterrolebinding.rbac.authorization.k8s.io/metrics-server:system:auth-delegator created
+clusterrolebinding.rbac.authorization.k8s.io/system:metrics-server created
+service/metrics-server created
+deployment.apps/metrics-server created
+apiservice.apiregistration.k8s.io/v1beta1.metrics.k8s.io created
+
+$ kubectl -n kube-system patch deploy metrics-server --type=json -p [{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]
+deployment.apps/metrics-server patched
+== deploy v0.1.0
+
+$ kubectl apply -k /Users/loop/Desktop/web-app/k8s
+namespace/devops-task created
+configmap/devops-task-config created
+service/devops-task created
+deployment.apps/devops-task created
+poddisruptionbudget.policy/devops-task created
+horizontalpodautoscaler.autoscaling/devops-task created
+ingress.networking.k8s.io/devops-task created
+$ kubectl create secret generic devops-task-secret --from-literal=EXAMPLE_API_KEY=<random>  (value not logged)
+secret/devops-task-secret created
+
+$ kubectl -n devops-task rollout status deploy/devops-task --timeout=120s
+Waiting for deployment "devops-task" rollout to finish: 0 of 2 updated replicas are available...
+Waiting for deployment "devops-task" rollout to finish: 1 of 2 updated replicas are available...
+deployment "devops-task" successfully rolled out
+
+$ kubectl -n devops-task get deploy,pods,svc,hpa,pdb
+NAME                          READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/devops-task   2/2     2            2           9s
+
+NAME                               READY   STATUS    RESTARTS   AGE
+pod/devops-task-7dc97959dc-8dx9g   1/1     Running   0          9s
+pod/devops-task-7dc97959dc-rm7j9   1/1     Running   0          9s
+
+NAME                  TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)   AGE
+service/devops-task   ClusterIP   10.96.248.102   <none>        80/TCP    9s
+
+NAME                                              REFERENCE                TARGETS              MINPODS   MAXPODS   REPLICAS   AGE
+horizontalpodautoscaler.autoscaling/devops-task   Deployment/devops-task   cpu: <unknown>/70%   2         5         2          9s
+
+NAME                                     MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+poddisruptionbudget.policy/devops-task   1               N/A               1                     9s
+== start load generator (outside the restricted namespace); counts non-200 responses
+pod/loadgen created
+pod/loadgen condition met
+== rolling update to v0.2.0 under load
+
+$ kubectl -n devops-task set image deploy/devops-task app=devops-task:0.2.0
+deployment.apps/devops-task image updated
+
+$ kubectl -n devops-task rollout status deploy/devops-task --timeout=120s
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+deployment "devops-task" successfully rolled out
+
+$ kubectl -n devops-task rollout history deploy/devops-task
+deployment.apps/devops-task 
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+
+== rollback
+
+$ kubectl -n devops-task rollout undo deploy/devops-task
+Warning: resource deployments/devops-task was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/devops-task rolled back
+
+$ kubectl -n devops-task rollout status deploy/devops-task --timeout=120s
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+deployment "devops-task" successfully rolled out
+
+$ kubectl -n devops-task get deploy devops-task -o jsonpath={.spec.template.spec.containers[0].image}{"\n"}
+devops-task:0.1.0
+== load generator result (bad must be 0 for a zero-downtime rollout)
+pod/loadgen condition met
+
+$ kubectl logs loadgen
+RESULT ok=600 bad=0

@@ -231,11 +231,59 @@ kubectl -n devops-task rollout undo deploy/devops-task
 kubectl -n devops-task rollout status deploy/devops-task
 ```
 
-> **TODO (evidence):** paste the relevant part of `docs/k8s-demo.log` here after running the script.
->
-> ```
-> <output of ./scripts/k8s-demo.sh>
-> ```
+Output from a run on kind (full log: [`docs/k8s-demo.log`](docs/k8s-demo.log)):
+
+```
+$ kubectl -n devops-task get deploy,pods,svc,hpa,pdb
+NAME                          READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/devops-task   2/2     2            2           9s
+
+NAME                               READY   STATUS    RESTARTS   AGE
+pod/devops-task-7dc97959dc-8dx9g   1/1     Running   0          9s
+pod/devops-task-7dc97959dc-rm7j9   1/1     Running   0          9s
+
+NAME                  TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)   AGE
+service/devops-task   ClusterIP   10.96.248.102   <none>        80/TCP    9s
+
+NAME                                              REFERENCE                TARGETS              MINPODS   MAXPODS   REPLICAS   AGE
+horizontalpodautoscaler.autoscaling/devops-task   Deployment/devops-task   cpu: <unknown>/70%   2         5         2          9s
+
+NAME                                     MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+poddisruptionbudget.policy/devops-task   1               N/A               1                     9s
+
+$ kubectl -n devops-task set image deploy/devops-task app=devops-task:0.2.0
+deployment.apps/devops-task image updated
+
+$ kubectl -n devops-task rollout status deploy/devops-task --timeout=120s
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+deployment "devops-task" successfully rolled out
+
+$ kubectl -n devops-task rollout history deploy/devops-task
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+
+$ kubectl -n devops-task rollout undo deploy/devops-task
+deployment.apps/devops-task rolled back
+
+$ kubectl -n devops-task rollout status deploy/devops-task --timeout=120s
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+deployment "devops-task" successfully rolled out
+
+$ kubectl -n devops-task get deploy devops-task -o jsonpath='{.spec.template.spec.containers[0].image}'
+devops-task:0.1.0
+
+$ kubectl logs loadgen
+RESULT ok=600 bad=0
+```
+
+`ok=600 bad=0`: the load generator sent 600 requests through the Service during the update and the rollback, and none failed.
+That is `maxUnavailable: 0`, readiness probes and the `preStop` sleep working together. (HPA shows `cpu: <unknown>` only because metrics-server had just started.)
+
+`rollout undo` also prints a warning that the Deployment was created with `kubectl apply`, so the `last-applied-configuration` annotation still describes 0.2.0 and the next `kubectl apply` could flip it back.
+It is fine as an emergency rollback, but in a real setup I'd roll back by reverting the image tag in git and re-applying (or letting Argo CD/Flux sync), so the cluster and the repo don't drift.
 
 ### How this changes on EKS (production)
 
